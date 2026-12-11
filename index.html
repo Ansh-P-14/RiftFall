@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RIFTFALL — Co-op Survival</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#050912;color:#eaf4ff;font-family:Inter,system-ui,Arial}
+canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 8px #000}
+#top{position:absolute;top:18px;left:50%;transform:translateX(-50%);text-align:center;background:#07111dcc;border:1px solid #6be7ff55;padding:10px 22px;border-radius:14px;min-width:190px;backdrop-filter:blur(8px)}
+#wave{font-size:12px;letter-spacing:3px;color:#78eaff}#waveNum{font-size:28px;font-weight:900}
+#stats{position:absolute;left:22px;bottom:22px;background:#07111dcc;border:1px solid #6be7ff55;border-radius:12px;padding:12px 16px;line-height:1.8}
+#players{position:absolute;right:20px;top:20px;text-align:right;background:#07111dcc;border:1px solid #6be7ff55;border-radius:12px;padding:10px 14px;min-width:150px}
+#cross{position:absolute;left:50%;top:50%;font-size:28px;transform:translate(-50%,-50%);color:#a9f8ff}
+#hint{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);color:#c5d8e8;font-size:12px;letter-spacing:1px}
+#overlay{pointer-events:auto;position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(120deg,#030712ee,#061b2bee);z-index:5}
+.panel{width:min(560px,92vw);padding:32px;border:1px solid #62eaff66;border-radius:22px;background:linear-gradient(145deg,#101f35f2,#08101df2);box-shadow:0 25px 100px #000a}
+h1{margin:0;font-size:clamp(34px,7vw,64px);letter-spacing:5px;line-height:1;color:#eafaff}h1 span{color:#55eaff}
+.sub{color:#9cb5c8;margin:12px 0 22px;line-height:1.5}
+input{width:100%;padding:13px;border-radius:10px;border:1px solid #4ad9ee66;background:#06101d;color:white;font-size:16px;margin:6px 0 12px}
+button{cursor:pointer;border:0;border-radius:10px;padding:13px 18px;background:linear-gradient(90deg,#21b9d4,#6b8dff);color:#03101c;font-weight:900;letter-spacing:1px}
+button.secondary{background:#152941;color:#d7f6ff;border:1px solid #4bdcf566}
+.row{display:flex;gap:10px}.row button{flex:1}
+#vote{display:none;position:fixed;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(680px,94vw);background:#071322f5;border:1px solid #6be7ff88;border-radius:18px;padding:22px;text-align:center;box-shadow:0 20px 90px #000c;pointer-events:auto}
+#vote h2{margin:0 0 8px;letter-spacing:3px}#choices{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.mapbtn{padding:14px 8px;background:#132840;color:#e9faff;border:1px solid #6be7ff55;line-height:1.5}.mapbtn small{display:block;color:#9bb6ca;font-weight:500;letter-spacing:0}
+#toast{position:fixed;top:90px;left:50%;transform:translateX(-50%);z-index:3;color:#aef7ff;background:#071322dd;padding:9px 16px;border-radius:20px;display:none}
+@media(max-width:560px){#choices{grid-template-columns:1fr}#players{top:auto;bottom:110px;right:12px}#stats{left:12px;bottom:12px}}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="top"><div id="wave">RIFT ACTIVITY</div><div id="waveNum">WAVE 1</div><div id="phase">GET READY</div></div>
+ <div id="players">CONNECTING…</div><div id="cross">+</div>
+ <div id="stats">HP <b id="hp">100</b><br>SCRAP <b id="cash">0</b><br>ELIMS <b id="kills">0</b></div>
+ <div id="hint">WASD MOVE · MOUSE AIM · CLICK FIRE · SPACE JUMP · SHIFT SPRINT · ESC RELEASE</div>
+</div>
+<div id="toast"></div>
+<div id="vote"><h2>CHOOSE THE NEXT RIFT</h2><div class="sub">Vote for the next arena. The winning map loads when the next wave begins.</div><div id="choices"></div><div id="voteStatus" class="sub"></div><button id="stay" class="secondary">STAY ON THIS MAP</button></div>
+<div id="overlay"><div class="panel">
+ <h1>RIFT<span>FALL</span></h1>
+ <div class="sub">A co-op survival shooter. Squad up, hold the arena, and survive the rift. Up to 8 players per room.</div>
+ <label>CALLSIGN</label><input id="name" maxlength="16" value="RiftRunner" placeholder="Your name">
+ <label>ROOM CODE (share this with friends)</label><input id="room" maxlength="12" value="RIFT01">
+ <div class="row"><button id="join">DEPLOY SQUAD</button><button id="solo" class="secondary">PRACTICE</button></div>
+ <div class="sub" style="font-size:12px;margin-bottom:0">Online co-op needs the included Node server running. Practice works without it.</div>
+ </div></div>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const maps=[
+ {id:'citadel',name:'NEON CITADEL',desc:'Rainy cyberpunk rooftops',sky:0x07152b,floor:0x101d36,accent:0x23d9f2},
+ {id:'foundry',name:'ASHEN FOUNDRY',desc:'Molten industrial complex',sky:0x24100b,floor:0x302018,accent:0xff7b35},
+ {id:'bio',name:'OVERGROWN LAB',desc:'A reclaimed research site',sky:0x071d18,floor:0x183329,accent:0x7cff9b},
+ {id:'arctic',name:'WHITEOUT STATION',desc:'Frozen frontier base',sky:0x102238,floor:0x9bbacb,accent:0x8eeaff},
+ {id:'void',name:'THE NULL',desc:'An arena floating in the rift',sky:0x130b28,floor:0x211337,accent:0xb58cff}
+];
+let scene,camera,renderer,clock,player,weapon, socket=null,online=false,room='RIFT01',myId=null;
+let enemies=[],remotePlayers={},bullets=[],lastMoveSend=0,wave=1,hp=100,cash=0,kills=0,phase='GET READY',playing=false,gameOver=false,shooting=false,lastShot=0,chosenMap=maps[0],mapGroup;
+const keys={},raycaster=new THREE.Raycaster(),center=new THREE.Vector2(0,0);
+const $=id=>document.getElementById(id);
+function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',2300)}
+function init3D(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(chosenMap.sky);scene.fog=new THREE.Fog(chosenMap.sky,30,105);
+ camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.1,250);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;document.body.appendChild(renderer.domElement);
+ clock=new THREE.Clock();
+ scene.add(new THREE.HemisphereLight(0xb9eaff,0x172033,2));
+ const sun=new THREE.DirectionalLight(0xffffff,2.1);sun.position.set(18,30,12);sun.castShadow=true;scene.add(sun);
+ player=new THREE.Object3D();player.position.set(0,1.7,12);scene.add(player);camera.position.set(0,1.7,12);player.add(camera);
+ weapon=makeWeapon();camera.add(weapon);weapon.position.set(.34,-.28,-.55);
+ buildMap(chosenMap);window.addEventListener('resize',resize);
+ animate();
+}
+function mat(color,rough=.8,metal=0){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal})}
+function box(x,y,z,sx,sy,sz,m,parent=mapGroup){const o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function buildMap(m){
+ if(mapGroup)scene.remove(mapGroup);mapGroup=new THREE.Group();scene.add(mapGroup);
+ scene.background=new THREE.Color(m.sky);scene.fog.color=new THREE.Color(m.sky);
+ const floor=box(0,-.5,0,100,1,100,mat(m.floor));floor.receiveShadow=true;
+ const accent=mat(m.accent,.35,.6),wall=mat(m.id==='arctic'?0x54758b:0x182b43),dark=mat(0x080f1d);
+ // Distinct arena layouts, with cover lanes and landmarks.
+ for(let i=-2;i<=2;i++){box(i*17,3,-34,2,6,30,wall);box(i*17,3,34,2,6,30,wall)}
+ box(-34,3,0,2,6,70,wall);box(34,3,0,2,6,70,wall);
+ if(m.id==='citadel'){
+  for(let i=0;i<8;i++){let x=(i%4)*16-24,z=Math.floor(i/4)*24-12;box(x,2,z,5,4,5,dark);box(x,4.1,z,5,.2,5,accent)}
+  for(let i=0;i<5;i++){let p=box(-28+i*14,8,-25,1,16,1,accent);p.material=accent}
+ }else if(m.id==='foundry'){
+  for(let i=0;i<7;i++){let x=-25+i*8;box(x,1.5,0,3,3,12,dark);box(x,3.2,0,3,.25,12,accent)}
+  for(let x of [-20,20]){let t=box(x,8,-20,5,16,5,wall);box(x,16,-20,6,.4,6,accent)}
+ }else if(m.id==='bio'){
+  for(let i=0;i<13;i++){let x=Math.sin(i*8)*25,z=Math.cos(i*4)*25;box(x,1.5,z,5,3,5,wall);let trunk=box(x,4,z,1,5,1,dark);let crown=new THREE.Mesh(new THREE.IcosahedronGeometry(3.2,1),mat(0x267b55));crown.position.set(x,7,z);mapGroup.add(crown)}
+ }else if(m.id==='arctic'){
+  for(let i=0;i<9;i++){let x=(i%3-1)*18,z=(Math.floor(i/3)-1)*20;box(x,2,z,10,4,8,wall);box(x,4.2,z,10,.3,8,accent)}
+ }else{
+  for(let i=0;i<10;i++){let a=i*Math.PI/5,x=Math.cos(a)*22,z=Math.sin(a)*22;let p=box(x,3,z,5,6,5,wall);p.rotation.y=a;box(x,6.2,z,5,.3,5,accent)}
+  for(let i=0;i<5;i++){let p=box(-20+i*10,1.5,-5,3,3,3,accent);p.material=accent}
+ }
+ // glowing perimeter pylons
+ for(let x of [-30,30])for(let z of [-30,30]){box(x,5,z,1,10,1,accent)}
+}
+function makeWeapon(){let g=new THREE.Group(),body=new THREE.Mesh(new THREE.BoxGeometry(.18,.18,.65),mat(0x1a2638,.35,.8));g.add(body);let barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.48,12),mat(0x80eaff,.25,.8));barrel.rotation.x=Math.PI/2;barrel.position.z=-.48;g.add(barrel);let sight=new THREE.Mesh(new THREE.BoxGeometry(.07,.08,.1),mat(0x56eaff));sight.position.y=.12;g.add(sight);return g}
+function makeEnemy(data){const g=new THREE.Group();const skin=mat(data.kind==='brute'?0x8b3e4b:0x64c98a),dark=mat(0x17251d),glow=mat(0xff315e,.2,.2);
+ let torso=new THREE.Mesh(new THREE.BoxGeometry(data.kind==='brute'?1.25:.72,data.kind==='brute'?1.5:1.1,.48),skin);torso.position.y=1.1;torso.castShadow=true;g.add(torso);
+ let head=new THREE.Mesh(new THREE.IcosahedronGeometry(.34,1),skin);head.position.y=2;head.castShadow=true;g.add(head);
+ for(let x of [-.13,.13]){let eye=new THREE.Mesh(new THREE.SphereGeometry(.055,8,8),glow);eye.position.set(x,2.04,.29);g.add(eye)}
+ for(let x of [-.25,.25]){let leg=new THREE.Mesh(new THREE.BoxGeometry(.22,.7,.25),dark);leg.position.set(x,.35,0);g.add(leg)}
+ g.position.set(data.x,0,data.z);g.userData={...data,mesh:true};scene.add(g);return g}
+function spawnLocalEnemy(data){enemies.push(makeEnemy(data))}
+function updateHUD(){ $('waveNum').textContent='WAVE '+wave;$('phase').textContent=phase;$('hp').textContent=Math.max(0,Math.round(hp));$('cash').textContent=cash;$('kills').textContent=kills}
+function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function startPractice(){online=false;myId='practice';$('overlay').style.display='none';begin()}
+function connect(){room=$('room').value.trim().toUpperCase()||'RIFT01';const name=$('name').value.trim()||'RiftRunner';socket=io();socket.on('connect',()=>socket.emit('join',{room,name}));socket.on('joined',d=>{if(d.error){toast(d.error);return}online=true;myId=d.id;wave=d.wave;phase=d.phase;chosenMap=maps.find(m=>m.id===d.map)||maps[0];$('overlay').style.display='none';if(!scene)init3D();else buildMap(chosenMap);begin();toast('Squad connected · Room '+room)});socket.on('state',d=>{wave=d.wave;phase=d.phase;chosenMap=maps.find(m=>m.id===d.map)||chosenMap;syncRemote(d.players||[]);syncEnemies(d.enemies||[]);updateHUD();if(d.phase==='VOTE')showVote(d.votes||{},d.map);});socket.on('event',d=>{if(d.type==='hit')toast('HIT CONFIRMED');if(d.type==='wave')toast('WAVE '+d.wave+' INCOMING');if(d.type==='map'){chosenMap=maps.find(m=>m.id===d.map)||chosenMap;buildMap(chosenMap);toast('RIFT SHIFT: '+chosenMap.name)}});socket.on('disconnect',()=>toast('Connection lost'))}
+function begin(){playing=true;gameOver=false;hp=100;cash=0;kills=0;updateHUD();if(!scene)init3D();if(!online){phase='PRACTICE';spawnPracticeWave()}document.body.requestPointerLock?.()}
+function spawnPracticeWave(){for(let i=0;i<Math.min(5+wave*2,24);i++){let a=Math.random()*Math.PI*2,r=20+Math.random()*10;spawnLocalEnemy({id:'p'+wave+'_'+i,x:Math.cos(a)*r,z:Math.sin(a)*r,kind:wave%5===0?'brute':'stalker',hp:wave%5===0?180:70})}}
+function syncRemote(list){$('players').innerHTML='<b>SQUAD · '+list.length+'/8</b><br>'+list.map(p=>escapeHtml(p.name)).join('<br>');for(const p of list){if(p.id===myId)continue;let o=remotePlayers[p.id];if(!o){o=new THREE.Mesh(new THREE.CapsuleGeometry(.38,1,4,8),mat(0x5adfff));scene.add(o);remotePlayers[p.id]=o}o.position.set(p.x,.9,p.z)}for(const id of Object.keys(remotePlayers))if(!list.some(p=>p.id===id)){scene.remove(remotePlayers[id]);delete remotePlayers[id]}}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function syncEnemies(list){if(!online)return;const ids=new Set(list.map(e=>e.id));for(let i=enemies.length-1;i>=0;i--)if(!ids.has(enemies[i].userData.id)){scene.remove(enemies[i]);enemies.splice(i,1)}for(const d of list){let e=enemies.find(x=>x.userData.id===d.id);if(!e)spawnLocalEnemy(d);else{e.position.set(d.x,0,d.z);e.userData.hp=d.hp}}}
+function showVote(votes,current){$('vote').style.display='block';$('choices').innerHTML='';for(const m of maps){const b=document.createElement('button');b.className='mapbtn';b.innerHTML=escapeHtml(m.name)+'<small>'+escapeHtml(m.desc)+'</small><small>'+((votes[m.id]||0))+' votes</small>';b.onclick=()=>socket?.emit('vote',{room,map:m.id});$('choices').appendChild(b)}$('voteStatus').textContent='Current map: '+(maps.find(m=>m.id===current)?.name||'Unknown')+' · Voting is optional.'}
+function fire(){if(!playing||gameOver||document.pointerLockElement!==document.body)return;let now=performance.now();if(now-lastShot<150)return;lastShot=now;weapon.position.z=-.72;setTimeout(()=>weapon.position.z=-.55,55);raycaster.setFromCamera(center,camera);if(online){const hits=raycaster.intersectObjects(enemies,true);let target=null;if(hits.length){let o=hits[0].object;while(o&&!o.userData.id)o=o.parent;if(o)target=o.userData.id}socket.emit('shoot',{room,target});}else{const hits=raycaster.intersectObjects(enemies,true);if(hits.length){let o=hits[0].object;while(o&&!o.userData.id)o=o.parent;if(o){o.userData.hp-=35;if(o.userData.hp<=0){scene.remove(o);enemies=enemies.filter(e=>e!==o);kills++;cash+=25;updateHUD()}}}}}
+function animate(){requestAnimationFrame(animate);if(!scene)return;let dt=Math.min(clock.getDelta(),.04);if(playing&&!gameOver){let speed=keys.ShiftLeft?10:6,forward=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);forward.y=0;forward.normalize();let right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();if(keys.KeyW)player.position.addScaledVector(forward,speed*dt);if(keys.KeyS)player.position.addScaledVector(forward,-speed*dt);if(keys.KeyA)player.position.addScaledVector(right,-speed*dt);if(keys.KeyD)player.position.addScaledVector(right,speed*dt);player.position.x=THREE.MathUtils.clamp(player.position.x,-31,31);player.position.z=THREE.MathUtils.clamp(player.position.z,-31,31);camera.position.copy(player.position);if(online&&socket&&performance.now()-lastMoveSend>100){lastMoveSend=performance.now();socket.emit('move',{x:player.position.x,z:player.position.z})}
+ if(!online){for(const e of enemies){let dir=new THREE.Vector3(player.position.x-e.position.x,0,player.position.z-e.position.z);let dist=dir.length();if(dist>1.4){dir.normalize();e.position.addScaledVector(dir,dt*(e.userData.kind==='brute'?1.7:2.6));e.lookAt(player.position.x,1,player.position.z)}else{hp-=dt*(e.userData.kind==='brute'?13:7);updateHUD();if(hp<=0){gameOver=true;phase='SQUAD DOWN';toast('You were overrun. Refresh to practice again.')}}}if(enemies.length===0){wave++;cash+=100;phase='WAVE CLEAR';updateHUD();setTimeout(()=>{if(!gameOver){phase='PRACTICE';spawnPracticeWave();updateHUD()}},2200)}}}
+ renderer.render(scene,camera)}
+document.addEventListener('keydown',e=>keys[e.code]=true);document.addEventListener('keyup',e=>keys[e.code]=false);
+document.addEventListener('mousemove',e=>{if(document.pointerLockElement===document.body&&camera){player.rotation.y-=e.movementX*.002;camera.rotation.x-=e.movementY*.002;camera.rotation.x=THREE.MathUtils.clamp(camera.rotation.x,-1.45,1.45)}});
+document.addEventListener('mousedown',e=>{if(e.button===0){if(document.pointerLockElement!==document.body&&playing)document.body.requestPointerLock?.();else fire()}});
+$('join').onclick=connect;$('solo').onclick=startPractice;$('stay').onclick=()=>{socket?.emit('vote',{room,map:chosenMap.id});$('vote').style.display='none'};
+</script>
+</body></html>
