@@ -9,9 +9,7 @@ function roomFor(id){if(!rooms.has(id))rooms.set(id,{players:new Map(),wave:1,ph
 function snapshot(r){return {wave:r.wave,phase:r.phase,map:r.map,votes:r.votes,players:[...r.players.values()],enemies:r.enemies}}
 function broadcast(id,r){io.to(id).emit('state',snapshot(r))}
 function spawn(r){const count=Math.min(5+r.wave*2,40);r.enemies=[];for(let i=0;i<count;i++){const a=Math.random()*Math.PI*2,d=20+Math.random()*10;r.enemies.push({id:'e'+r.nextId++,x:Math.cos(a)*d,z:Math.sin(a)*d,kind:r.wave%5===0?'brute':'stalker',hp:r.wave%5===0?180:70})}r.phase='FIGHT';io.to(r.id).emit('event',{type:'wave',wave:r.wave})}
-io.on('connection,socket=>{}'); // harmless placeholder removed below
-io.removeAllListeners('connection');
-io.on('connection',socket=>{
+io.on('connection', (socket) => {
  let roomId=null;
  socket.on('join',({room,name})=>{
   roomId=String(room||'RIFT01').slice(0,12);const r=roomFor(roomId);r.id=roomId;
